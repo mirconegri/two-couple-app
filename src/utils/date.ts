@@ -89,7 +89,7 @@ export function formatEventRange(event: CalendarEvent, use24Hour = true): string
 
 /** Calendar date an event occupies, for grid bucketing. */
 export function eventDateKey(event: CalendarEvent): string {
-  if (event.allDay && event.startsOn) return event.startsOn;
+  if (event.startsOn) return event.startsOn;
   if (event.startsAt) return toDateKey(new Date(event.startsAt));
   return '';
 }

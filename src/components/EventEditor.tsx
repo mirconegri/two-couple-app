@@ -76,7 +76,7 @@ export function EventEditor({ initialEvent, defaultDate }: EventEditorProps) {
 
   const initialDateKey = () => {
     if (initialEvent) {
-      if (initialEvent.allDay && initialEvent.startsOn) return initialEvent.startsOn;
+      if (initialEvent.startsOn) return initialEvent.startsOn;
       if (initialEvent.startsAt) return toDateKey(new Date(initialEvent.startsAt));
     }
     const parsed = defaultDate ? parseDateKey(defaultDate) : new Date();
@@ -102,9 +102,13 @@ export function EventEditor({ initialEvent, defaultDate }: EventEditorProps) {
 
   // iOS inline picker state; Android opens native dialogs imperatively so re-renders never reset them.
   const [iosPicker, setIosPicker] = useState<'date' | 'start' | 'end' | null>(null);
-  const androidPickerOpen = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const startTimeRef = useRef(startTime);
+  startTimeRef.current = startTime;
+  const endTimeRef = useRef(endTime);
+  endTimeRef.current = endTime;
 
   const scrollY = useSharedValue(0);
   const scrollHandler = useAnimatedScrollHandler((event) => {
@@ -113,7 +117,10 @@ export function EventEditor({ initialEvent, defaultDate }: EventEditorProps) {
 
   const currentDate = useMemo(() => {
     const parsed = parseDateKey(dateKey);
-    return Number.isNaN(parsed.getTime()) ? new Date() : parsed;
+    if (Number.isNaN(parsed.getTime())) return new Date();
+    // Midday avoids daylight-saving shifts altering the calendar day
+    parsed.setHours(12, 0, 0, 0);
+    return parsed;
   }, [dateKey]);
 
   const applySelection = (mode: 'date' | 'start' | 'end', selected: Date) => {
@@ -124,10 +131,10 @@ export function EventEditor({ initialEvent, defaultDate }: EventEditorProps) {
     const next = format(selected, 'HH:mm');
     if (mode === 'start') {
       setStartTime(next);
-      setEndTime((curEnd) => shiftEndTimeForStart(startTime, next, curEnd));
+      setEndTime((curEnd) => shiftEndTimeForStart(startTimeRef.current, next, curEnd));
       return;
     }
-    setEndTime(resolveEndTime(startTime, next));
+    setEndTime(resolveEndTime(startTimeRef.current, next));
   };
 
   const openPicker = (mode: 'date' | 'start' | 'end') => {
@@ -139,27 +146,24 @@ export function EventEditor({ initialEvent, defaultDate }: EventEditorProps) {
       return;
     }
 
-    if (androidPickerOpen.current) return;
-    androidPickerOpen.current = true;
-
     const value =
       mode === 'date'
         ? currentDate
-        : timeStringToDate(mode === 'start' ? startTime : endTime, currentDate);
+        : timeStringToDate(mode === 'start' ? startTimeRef.current : endTimeRef.current, currentDate);
 
-    DateTimePickerAndroid.open({
-      value,
-      mode: mode === 'date' ? 'date' : 'time',
-      is24Hour: settings.use24Hour,
-      firstDayOfWeek: mode === 'date' ? settings.calendarStartDay : undefined,
-      onChange: (event: DateTimePickerEvent, selected?: Date) => {
-        androidPickerOpen.current = false;
-        if (event.type === 'set' && selected) applySelection(mode, selected);
-      },
-      onError: () => {
-        androidPickerOpen.current = false;
-      },
-    });
+    try {
+      DateTimePickerAndroid.open({
+        value,
+        mode: mode === 'date' ? 'date' : 'time',
+        is24Hour: settings.use24Hour,
+        firstDayOfWeek: mode === 'date' ? settings.calendarStartDay : undefined,
+        onChange: (event: DateTimePickerEvent, selected?: Date) => {
+          if (event.type === 'set' && selected) applySelection(mode, selected);
+        },
+      });
+    } catch {
+      // Ignore open error
+    }
   };
 
   const save = async () => {
@@ -188,11 +192,14 @@ export function EventEditor({ initialEvent, defaultDate }: EventEditorProps) {
         const base = parseDateKey(dateKey);
         const start = timeStringToDate(startTime, base);
         const end = timeStringToDate(endTime, base);
-        if (end <= start) end.setDate(end.getDate() + 1);
+        const isOvernight = end <= start;
+        if (isOvernight) end.setDate(end.getDate() + 1);
 
         startsAt = start.toISOString();
         endsAt = end.toISOString();
         timezone = DEVICE_TIMEZONE;
+        startsOn = dateKey;
+        endsOn = isOvernight ? toDateKey(end) : dateKey;
       }
 
       const event: CalendarEvent = {

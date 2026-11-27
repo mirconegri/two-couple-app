@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react';
+import { Platform } from 'react-native';
 import { Redirect, Stack, router } from 'expo-router';
 import * as Notifications from 'expo-notifications';
 import { useSQLiteContext } from 'expo-sqlite';
@@ -43,7 +44,7 @@ export default function AppLayout() {
   };
 
   const sheet = {
-    presentation: 'modal' as const,
+    presentation: Platform.OS === 'ios' ? ('modal' as const) : ('card' as const),
     animation: reducedMotion ? ('fade' as const) : ('slide_from_bottom' as const),
     animationDuration: reducedMotion ? duration.short4 : duration.medium2,
   };

@@ -1,5 +1,6 @@
 import {
   buildMonthGrid,
+  eventDateKey,
   formatEventRange,
   formatTime24,
   isOvernightRange,
@@ -53,6 +54,19 @@ describe('parseDateKey', () => {
 describe('toDateKey', () => {
   it('round-trips a local date without shifting', () => {
     expect(toDateKey(parseDateKey('2026-03-15'))).toBe('2026-03-15');
+  });
+});
+
+describe('eventDateKey', () => {
+  it('uses startsOn when present for all-day or timed events', () => {
+    expect(eventDateKey(makeEvent({ startsOn: '2026-11-28', allDay: false }))).toBe('2026-11-28');
+    expect(eventDateKey(makeEvent({ startsOn: '2026-11-28', allDay: true }))).toBe('2026-11-28');
+  });
+
+  it('falls back to startsAt instant if startsOn is not set', () => {
+    expect(eventDateKey(makeEvent({ startsOn: null, startsAt: '2026-11-28T12:00:00.000Z' }))).toBe(
+      toDateKey(new Date('2026-11-28T12:00:00.000Z')),
+    );
   });
 });
 
