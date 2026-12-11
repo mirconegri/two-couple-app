@@ -1,8 +1,8 @@
-# 💬 Two — a private space for two
+# Two — a private space for two
 
 [![React Native](https://img.shields.io/badge/React_Native-Expo_Router-20232A?style=for-the-badge&logo=react&logoColor=61DAFB)](https://reactnative.dev/)
 [![Supabase](https://img.shields.io/badge/Backend-Supabase-3ECF8E?style=for-the-badge&logo=supabase&logoColor=white)](https://supabase.com/)
-[![Android](https://img.shields.io/badge/Android-8.0+-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://www.android.com/)
+[![Android](https://img.shields.io/badge/Android-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://www.android.com/)
 [![Status](https://img.shields.io/badge/Status-Not_Yet_Deployed-orange?style=for-the-badge)]()
 [![License](https://img.shields.io/badge/License-MIT-green?style=for-the-badge)](LICENSE)
 
@@ -12,22 +12,32 @@ A small Android application for exactly two people: a private one-to-one chat an
 
 ## Table of Contents
 
-- [Architecture](#architecture)
+- [Features](#features)
+- [Overview](#overview)
 - [Security Model](#security-model)
 - [Zero-Cost Assessment](#zero-cost-assessment)
-- [Setup](#setup)
-- [What has and has not been verified](#what-has-and-has-not-been-verified)
-- [Manual Verification Procedure](#manual-verification-procedure)
-- [Known Limitations](#known-limitations)
+- [Tech Stack](#tech-stack)
 - [Project Structure](#project-structure)
-- [Troubleshooting](#troubleshooting)
-- [Remaining Manual Steps](#remaining-manual-steps)
+- [Getting Started](#getting-started)
+- [Usage](#usage)
+- [Configuration and Environment](#configuration-and-environment)
 - [Contributing](#contributing)
 - [License](#license)
 
----
+## Features
 
-## Architecture
+- Private one-to-one chat between exactly two people — no groups, no third member possible
+- Shared calendar with events, including private events the partner never sees
+- Notes, shared with your partner
+- Local-first: messages and events are written to encrypted on-device SQLite (SQLCipher) first, then synced through Supabase
+- Offline support — messages and event edits made offline are queued in an outbox and synced when the connection returns, without duplicates
+- Push notifications for new messages via an Edge Function (generic "New message" payload — no message text in the notification)
+- Local event reminders that fire with no network
+- Invitation codes: a 24-byte random code, shown once, expiring in 48 hours, revocable; only its SHA-256 hash is stored
+
+## Overview
+
+### Architecture
 
 ```
 ┌──────────── Android phone A ────────────┐        ┌──────────── Android phone B ────────────┐
@@ -83,8 +93,6 @@ Local-first, with the server as the authority:
 
 There is no "delivered" state. A successful push ticket is not proof the recipient's phone displayed anything.
 
----
-
 ## Security Model
 
 **End-to-end encryption is not implemented.** The Supabase project operator, and anyone with database or administrative access, can technically read message content.
@@ -134,8 +142,6 @@ and every query fails for both partners. `public.is_couple_member(uuid)` breaks 
 - **Forgot password:** not recoverable in this build — no reset email is configured. Keep the password safe.
 - **New phone:** sign in with the same credentials; history is re-downloaded.
 - **Lost account:** the space is lost. There is no transfer flow in v1. This is the deliberate tradeoff between easy recovery and keeping the space restricted to two people.
-
----
 
 ## Zero-Cost Assessment
 
@@ -187,9 +193,43 @@ None are triggered by this app. Sideloading an APK needs no Play account.
 
 > Zero cost is a current property of the free tiers, not a guarantee. Provider terms, quotas and inactivity policies change. Re-check before relying on these numbers long-term.
 
----
+## Tech Stack
 
-## Setup
+- **App:** Expo (SDK 54) with Expo Router, React Native, TypeScript (strict mode)
+- **Local storage:** `expo-sqlite` with SQLCipher encryption, plus an outbox queue for offline writes
+- **Backend:** Supabase (hosted Postgres, Row Level Security, Realtime, Edge Functions) — 13 migrations in `supabase/migrations/`
+- **Push:** Expo Push API via the `notify-partner` Edge Function, backed by an FCM V1 service account key
+- **Tests:** Jest unit tests (`npm test`) and pgTAP database tests (`supabase test db`)
+
+## Project Structure
+
+```
+app/                          # Expo Router routes
+  (auth)/                     # Sign-in, sign-up
+  (onboarding)/               # Create space, join with code
+  (app)/(tabs)/               # Home, chat, calendar, notes
+  (app)/event/                # New event, event detail, edit
+  (app)/note/                 # Note detail
+  (app)/                      # Settings, invite, profile
+src/
+  auth/AuthProvider.tsx       # Session and membership context
+  sync/                       # Engine, remote port, realtime, backoff, merge
+  db/                         # SQLite schema, migrator, repositories, outbox
+  components/                 # Material 3 component set
+  theme/                      # Tokens, colour roles, motion, provider
+  settings/                   # Locally stored personalization
+  notifications/              # Local reminders, push registration
+  utils/                      # Date/DST, error redaction
+  __tests__/                  # Jest unit tests
+supabase/
+  migrations/                 # 13 migrations: schema → membership → RLS → RPCs → realtime
+  functions/notify-partner/   # Edge Function (generic push payload)
+  tests/                      # pgTAP RLS suites
+docs/
+  push-setup.md               # Push notification setup notes
+```
+
+## Getting Started
 
 ### Prerequisites
 
@@ -221,14 +261,7 @@ supabase test db
 cp .env.example .env
 ```
 
-Fill in from **Project Settings → API**:
-
-```
-EXPO_PUBLIC_SUPABASE_URL=https://<ref>.supabase.co
-EXPO_PUBLIC_SUPABASE_ANON_KEY=<anon key>
-```
-
-> Use the **anon / publishable** key. Never the `service_role` key — it bypasses RLS.
+Fill in from **Project Settings → API** (see [Configuration and Environment](#configuration-and-environment)).
 
 ```bash
 npm install
@@ -283,35 +316,21 @@ npm test              # jest unit tests
 supabase test db      # pgTAP database and RLS tests
 ```
 
----
+### Remaining manual steps
 
-## What has and has not been verified
+1. Create the Supabase project and run `supabase db push` + `supabase test db`
+2. Fill in `.env` with the URL and anon key
+3. `eas init`, then upload an FCM V1 service account key with `eas credentials`
+4. `eas build --profile preview --platform android`
+5. Install the APK on both phones and pair
+6. Deploy `notify-partner` and create the `messages` INSERT webhook
+7. Optionally schedule the `pg_cron` keepalive
 
-### Written and reviewed
+Everything else is in this repository.
 
-- Database migrations, RLS policies, grants, `SECURITY DEFINER` helpers, RPCs
-- pgTAP test suites for membership, invitations, messages, and events
-- Local SQLite schema, migrator, repositories, outbox, sync engine
-- Jest tests for backoff, conflict resolution, date/DST handling, error redaction, reminder scheduling
-- All screens, the Material 3 design system, and the Edge Function
-- `npm run typecheck`, `npm test`, `npx expo-doctor`, and `npx expo prebuild --clean --platform android`
+## Usage
 
-### Not verified in this environment
-
-| Item | Why |
-|---|---|
-| `supabase test db` passing | Requires a linked live project or a local Docker stack |
-| EAS build succeeding | Requires an Expo account and FCM credentials |
-| SQLCipher working on device | Must be confirmed on the built APK |
-| Two-device end-to-end flow | Requires two physical phones |
-| Dynamic colour from the wallpaper | Needs the rebuilt APK on Android 12 or newer |
-| Predictive back, haptics, keyboard insets | Only observable on a device |
-
-Nothing in this document claims those steps have been run. Run them, and treat any failure as real.
-
----
-
-## Manual Verification Procedure
+### Manual Verification Procedure
 
 Work through this in order. Every step is observable.
 
@@ -339,9 +358,31 @@ Work through this in order. Every step is observable.
 
 Step 19 can be done with `curl` using the anon key and a third account's JWT — it must return an empty array, not an error and not data.
 
----
+### What has and has not been verified
 
-## Known Limitations
+**Written and reviewed:**
+
+- Database migrations, RLS policies, grants, `SECURITY DEFINER` helpers, RPCs
+- pgTAP test suites for membership, invitations, messages, and events
+- Local SQLite schema, migrator, repositories, outbox, sync engine
+- Jest tests for backoff, conflict resolution, date/DST handling, error redaction, reminder scheduling
+- All screens, the Material 3 design system, and the Edge Function
+- `npm run typecheck`, `npm test`, `npx expo-doctor`, and `npx expo prebuild --clean --platform android`
+
+**Not verified in this environment:**
+
+| Item | Why |
+|---|---|
+| `supabase test db` passing | Requires a linked live project or a local Docker stack |
+| EAS build succeeding | Requires an Expo account and FCM credentials |
+| SQLCipher working on device | Must be confirmed on the built APK |
+| Two-device end-to-end flow | Requires two physical phones |
+| Dynamic colour from the wallpaper | Needs the rebuilt APK on Android 12 or newer |
+| Predictive back, haptics, keyboard insets | Only observable on a device |
+
+Nothing in this document claims those steps have been run. Run them, and treat any failure as real.
+
+### Known Limitations
 
 1. **No end-to-end encryption.** The operator can read messages. Stated in the app's Settings screen and here.
 2. **No password reset.** Supabase's reset flow requires configuring email delivery — deliberately out of scope for v1. Keep the password safe.
@@ -352,37 +393,7 @@ Step 19 can be done with `curl` using the anon key and a third account's JWT —
 7. **Push is best-effort.** Aggressive Android battery optimisation (Xiaomi, Huawei, Samsung) can delay delivery — `dontkillmyapp.com` is the relevant reference.
 8. **No iOS build.** Android only, as specified.
 
----
-
-## Project Structure
-
-```
-app/                          # Expo Router routes
-  (auth)/                     # Sign-in, sign-up
-  (onboarding)/               # Create space, join with code
-  (app)/(tabs)/               # Home, chat, calendar, notes
-  (app)/event/                # New event, event detail, edit
-  (app)/note/                 # Note detail
-  (app)/                      # Settings, invite, profile
-src/
-  auth/AuthProvider.tsx       # Session and membership context
-  sync/                       # Engine, remote port, realtime, backoff, merge
-  db/                         # SQLite schema, migrator, repositories, outbox
-  components/                 # Material 3 component set
-  theme/                      # Tokens, colour roles, motion, provider
-  settings/                   # Locally stored personalization
-  notifications/              # Local reminders, push registration
-  utils/                      # Date/DST, error redaction
-  __tests__/                  # Jest unit tests
-supabase/
-  migrations/                 # Schema → membership → RLS → RPCs → realtime
-  functions/notify-partner/   # Edge Function (generic push payload)
-  tests/                      # pgTAP RLS suites
-```
-
----
-
-## Troubleshooting
+### Troubleshooting
 
 | Symptom | Cause | Fix |
 |---|---|---|
@@ -396,39 +407,25 @@ supabase/
 | App crashes on launch with SQLCipher enabled | Old `expo-sqlite` | `npx expo install --fix` — then test the built APK |
 | `getExpoPushTokenAsync` hangs | Missing `projectId` | Set `EAS_PROJECT_ID` and run `eas init` |
 
----
+## Configuration and Environment
 
-## Remaining Manual Steps
+Copy `.env.example` to `.env` and fill in:
 
-1. Create the Supabase project and run `supabase db push` + `supabase test db`
-2. Fill in `.env` with the URL and anon key
-3. `eas init`, then upload an FCM V1 service account key with `eas credentials`
-4. `eas build --profile preview --platform android`
-5. Install the APK on both phones and pair
-6. Deploy `notify-partner` and create the `messages` INSERT webhook
-7. Optionally schedule the `pg_cron` keepalive
+```
+EXPO_PUBLIC_SUPABASE_URL=https://<ref>.supabase.co
+EXPO_PUBLIC_SUPABASE_ANON_KEY=<anon key>
+EAS_PROJECT_ID=<id from eas init>
+```
 
-Everything else is in this repository.
+> Use the **anon / publishable** key. Never the `service_role` key — it bypasses RLS.
 
----
+The `notify-partner` Edge Function takes its secrets from the Supabase platform, not from `.env`: `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are injected automatically, and `EXPO_ACCESS_TOKEN` is optional (only if you enable Expo push security). Never commit `.env` — it is gitignored.
 
 ## Contributing
 
-1. Fork the repository
-2. Create a feature branch (`git checkout -b feature/your-feature`)
-3. Commit your changes with a clear message
-4. Open a Pull Request
+See [CONTRIBUTING.md](CONTRIBUTING.md) for how to contribute.
 
-For bugs or questions, open an [Issue](https://github.com/mirconegri/two/issues). When reporting a sync or push issue, include your device model, Android version, and whether the failure is reproducible offline.
-
-### Author
-
-**Mirco Negri** — Computer Science @ UniTrento
-
-[![Portfolio](https://img.shields.io/badge/Portfolio-00599C?style=for-the-badge&logo=globe&logoColor=white)](https://mirconegri.com)
-[![GitHub](https://img.shields.io/badge/GitHub-181717?style=for-the-badge&logo=github&logoColor=white)](https://github.com/mirconegri)
-[![LinkedIn](https://img.shields.io/badge/LinkedIn-0077B5?style=for-the-badge&logo=linkedin&logoColor=white)](https://www.linkedin.com/in/mirco-negri-263810225)
-[![Gmail](https://img.shields.io/badge/Gmail-D14836?style=for-the-badge&logo=gmail&logoColor=white)](mailto:mirconegri06@gmail.com)
+Maintained by **Mirco Negri** — Computer Science @ UniTrento.
 
 ## License
 
