@@ -77,9 +77,18 @@ Remote push notifications rely on four components:
 
 ## 5. The Database Trigger
 
-No Dashboard webhook is needed. Migration `20260101001200_notify_partner_trigger.sql` installs a `pg_net` trigger (`tr_notify_partner_on_message`) that POSTs every `messages` INSERT to the Edge Function.
+No Dashboard webhook is needed. Migration `20260101001200_notify_partner_trigger.sql` installs a `pg_net` trigger (`tr_notify_partner_on_message`) that POSTs every `messages` INSERT to the Edge Function, and migration `20260101001400_parameterize_notify_trigger.sql` points it at a Vault secret.
 
-The function URL inside that migration is hardcoded. On a new Supabase project, replace its project ref with yours **before** running `supabase db push`; if the migration was already applied with the wrong ref, update `public.notify_partner_on_message()` so it calls your own `https://<your-project-ref>.supabase.co/functions/v1/notify-partner` URL.
+The trigger reads its function URL from Supabase Vault (migration `20260101001400_parameterize_notify_trigger.sql`), so no SQL needs editing per project. After `supabase db push`, store your function URL once (SQL editor or psql):
+
+```sql
+select vault.create_secret(
+  'https://<your-project-ref>.supabase.co/functions/v1/notify-partner',
+  'notify_partner_url'
+);
+```
+
+Until that secret exists the trigger is a no-op: messages still sync, only push notifications wait. To change the URL later, update the secret with `vault.update_secret` instead of creating a second one.
 
 Verify the trigger exists:
 
