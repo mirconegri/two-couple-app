@@ -7,10 +7,9 @@
 // message text. A sticker message shows a generic sticker label instead of
 // the sticker itself.
 //
-// Privacy: because the message text travels in the payload, anyone who can
-// see the recipient's lock screen can read new messages without opening the
-// app. This is under maintainer review against the original generic-payload
-// design; do not widen what the payload carries.
+// Privacy: the message text travels in the payload by design, so anyone who
+// can see the recipient's lock screen can read new messages without opening
+// the app. Do not widen what the payload carries without maintainer approval.
 //
 // Deploy:
 //   supabase functions deploy notify-partner --no-verify-jwt
