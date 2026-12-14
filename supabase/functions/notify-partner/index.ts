@@ -1,18 +1,22 @@
 // ---------------------------------------------------------------------------
 // notify-partner
 //
-// Triggered by a Supabase database webhook on `messages` INSERT.
-// Sends a *generic* push notification to the other member of the space.
+// Triggered by the `pg_net` database trigger on `messages` INSERT
+// (migration 20260101001200). Sends a push notification to the other member
+// of the space: the title is the sender's display name and the body is the
+// message text. A sticker message shows a generic sticker label instead of
+// the sticker itself.
 //
-// Privacy: the message body is never included. The recipient opens the app to
-// read it. A per-user preference could change this later; it must not be the
-// default.
+// Privacy: because the message text travels in the payload, anyone who can
+// see the recipient's lock screen can read new messages without opening the
+// app. This is under maintainer review against the original generic-payload
+// design; do not widen what the payload carries.
 //
 // Deploy:
 //   supabase functions deploy notify-partner --no-verify-jwt
-// Then create a webhook in Dashboard → Database → Webhooks:
-//   table: messages, events: INSERT, type: Supabase Edge Function
-//   function: notify-partner
+// The trigger comes from migration 20260101001200_notify_partner_trigger.sql;
+// no Dashboard webhook is needed. On a new project, replace the hardcoded
+// function URL in that migration with your own project ref before db push.
 // ---------------------------------------------------------------------------
 
 const EXPO_PUSH_URL = 'https://exp.host/--/api/v2/push/send';
@@ -103,7 +107,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     return json({ ok: true, skipped: 'no recipient tokens' });
   }
 
-  // Look up sender's display name to format the notification as "SenderName: Message"
+  // Look up the sender's display name for the notification title.
   let senderName = 'Two';
   try {
     const { data: profile } = await admin
