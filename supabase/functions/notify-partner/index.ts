@@ -14,8 +14,9 @@
 // Deploy:
 //   supabase functions deploy notify-partner --no-verify-jwt
 // The trigger comes from migration 20260101001200_notify_partner_trigger.sql;
-// no Dashboard webhook is needed. On a new project, replace the hardcoded
-// function URL in that migration with your own project ref before db push.
+// no Dashboard webhook is needed. Since migration 20260101001400 the trigger
+// reads this function's URL from the Vault secret `notify_partner_url`, so
+// each project stores its own URL once after db push.
 // ---------------------------------------------------------------------------
 
 const EXPO_PUSH_URL = 'https://exp.host/--/api/v2/push/send';
