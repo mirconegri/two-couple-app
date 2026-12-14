@@ -285,7 +285,7 @@ supabase test db
 cp .env.example .env
 ```
 
-Fill in from **Project Settings → API** (see [Configuration and Environment](#configuration-and-environment)). Then replace the committed values in `app.json`: `src/lib/env.ts` reads `expo.extra` (`supabaseUrl`, `supabaseAnonKey`, `eas.projectId`) before the `.env` variables, so until you change `app.json` a fresh clone still points at the project committed there. Set `extra.supabaseUrl` and `extra.supabaseAnonKey` to your project, and keep the `.env` values in sync as the fallback.
+Fill in from **Project Settings → API** (see [Configuration and Environment](#configuration-and-environment)). That is all it takes to point the app at your project: `src/lib/env.ts` reads the `.env` variables first and only falls back to the committed `app.json` `extra` values when no `.env` value is set (for example in EAS cloud builds).
 
 ```bash
 npm install
@@ -338,7 +338,7 @@ supabase test db      # pgTAP database and RLS tests
 ### Remaining manual steps
 
 1. Create the Supabase project, replace the project ref in migration `20260101001200_notify_partner_trigger.sql`, then run `supabase db push` + `supabase test db`
-2. Fill in `.env` and replace the committed `app.json` `extra` values with your project's URL, anon key and EAS project id
+2. Fill in `.env` with your project's URL and anon key (it takes precedence over the committed `app.json` fallback values)
 3. `eas init`, then upload an FCM V1 service account key with `eas credentials`
 4. `eas build --profile preview --platform android`
 5. Install the APK on both phones and pair
@@ -439,7 +439,7 @@ EAS_PROJECT_ID=<id from eas init>
 
 > Use the **anon / publishable** key. Never the `service_role` key — it bypasses RLS.
 
-`src/lib/env.ts` resolves each value from `app.json` first and `.env` second: `extra.supabaseUrl` before `EXPO_PUBLIC_SUPABASE_URL`, `extra.supabaseAnonKey` before `EXPO_PUBLIC_SUPABASE_ANON_KEY`, and `extra.eas.projectId` before `EAS_PROJECT_ID`. The committed `app.json` therefore decides which backend a fresh clone talks to: replace its `extra` values with your project's when you set up a new backend, and keep `.env` in sync.
+`src/lib/env.ts` resolves the Supabase values from `.env` first and `app.json` second: `EXPO_PUBLIC_SUPABASE_URL` before `extra.supabaseUrl`, and `EXPO_PUBLIC_SUPABASE_ANON_KEY` before `extra.supabaseAnonKey`. The EAS project id still comes from `extra.eas.projectId` first, since `eas init` writes it there. The committed `app.json` values are therefore only a fallback for builds without a `.env`, such as EAS cloud builds: filling in `.env` is enough to point a fresh clone at your own backend.
 
 The `notify-partner` Edge Function takes its secrets from the Supabase platform, not from `.env`: `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are injected automatically, and `EXPO_ACCESS_TOKEN` is optional (only if you enable Expo push security). Never commit `.env` — it is gitignored.
 
