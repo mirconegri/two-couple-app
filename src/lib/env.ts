@@ -8,11 +8,14 @@ interface AppExtra {
 
 const extra = (Constants.expoConfig?.extra ?? {}) as AppExtra;
 
+// `.env` wins so a fresh clone points at its own Supabase project after
+// filling in `.env`. The committed `app.json` values are only a fallback
+// for builds without a `.env`, such as EAS cloud builds.
 export const SUPABASE_URL: string =
-  extra.supabaseUrl || process.env.EXPO_PUBLIC_SUPABASE_URL || '';
+  process.env.EXPO_PUBLIC_SUPABASE_URL || extra.supabaseUrl || '';
 
 export const SUPABASE_ANON_KEY: string =
-  extra.supabaseAnonKey || process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY || '';
+  process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY || extra.supabaseAnonKey || '';
 
 export const EAS_PROJECT_ID: string =
   extra.eas?.projectId || process.env.EAS_PROJECT_ID || '';
