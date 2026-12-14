@@ -28,12 +28,14 @@ A small Android application for exactly two people: a private one-to-one chat an
 
 - Private one-to-one chat between exactly two people — no groups, no third member possible
 - Shared calendar with events, including private events the partner never sees
-- Notes, shared with your partner
+- Notes and checklists, shared with your partner
 - Local-first: messages and events are written to encrypted on-device SQLite (SQLCipher) first, then synced through Supabase
 - Offline support — messages and event edits made offline are queued in an outbox and synced when the connection returns, without duplicates
-- Push notifications for new messages via an Edge Function (generic "New message" payload — no message text in the notification)
+- Delivery and read receipts: a single check when the server confirms a message, a double check when your partner's phone has synced it, and a highlighted double check once they have opened the chat
+- Stickers: built-in emoji packs (love, animals, everyday, reactions) plus custom image stickers stored in a private bucket only your space can read
+- Push notifications for new messages via an Edge Function, showing the sender's display name and the message text (a sticker message shows a generic sticker label instead of the sticker itself)
 - Local event reminders that fire with no network
-- Invitation codes: a 24-byte random code, shown once, expiring in 48 hours, revocable; only its SHA-256 hash is stored
+- Invitation codes: a 64-character hexadecimal code (two concatenated UUIDs), shown once, expiring in 48 hours, revocable; only its SHA-256 hash is stored
 
 ## Overview
 
@@ -85,17 +87,26 @@ Local-first, with the server as the authority:
 
 ### Honest message states
 
+Two separate signals describe a message. The local sync status says what this device knows:
+
 | State | Meaning |
 |---|---|
-| `pending` | Stored on this device, not yet confirmed by the server |
-| `sent` | The server confirmed the row is persisted |
+| `pending` | Stored on this device, not yet confirmed by the server (clock icon) |
+| `sent` | The server confirmed the row is persisted (single check) |
 | `failed` | Retryable failure, shown with a retry control |
 
-There is no "delivered" state. A successful push ticket is not proof the recipient's phone displayed anything.
+Once a message is `sent`, two receipts from your partner's phone refine it:
+
+| Receipt | Meaning |
+|---|---|
+| Delivered (double check) | Your partner's phone pulled the message during sync and marked it delivered (`mark_messages_delivered`) |
+| Read (highlighted double check) | Your partner opened the chat (`mark_messages_read`) |
+
+A successful push ticket is still not proof of anything: receipts are set by the recipient app after it syncs, never by the push pipeline.
 
 ## Security Model
 
-**End-to-end encryption is not implemented.** The Supabase project operator, and anyone with database or administrative access, can technically read message content.
+**End-to-end encryption is not implemented.** The Supabase project operator, and anyone with database or administrative access, can technically read message content and sticker images.
 
 What is implemented:
 
@@ -104,7 +115,7 @@ What is implemented:
 - **SQLCipher** on the device — a lost phone does not expose a plaintext chat database
 - Strict RLS on every table, with grants reviewed separately from policies
 - All writes go through `SECURITY DEFINER` RPCs that re-validate membership and sender identity themselves
-- No message content in push payloads, logs, or crash reports
+- Push notifications include the sender's display name and the message text, so anyone who can see the lock screen can read new messages without opening the app. Message content is not written to the Edge Function logs, and the app ships no crash-reporting SDK
 - No analytics, no advertising SDKs, no third-party tracking
 - The `service_role` key is never in the app bundle
 
@@ -132,7 +143,7 @@ and every query fails for both partners. `public.is_couple_member(uuid)` breaks 
 ### Pairing
 
 1. User A creates an account and calls `create_couple()`.
-2. `create_invitation()` returns a 24-byte random code **once** — only its SHA-256 hash is stored. It expires in 48 hours and can be revoked.
+2. `create_invitation()` returns a 64-character hexadecimal code (two concatenated UUIDs) **once**, displayed in groups of eight characters — only its SHA-256 hash is stored. It expires in 48 hours and can be revoked.
 3. User B calls `redeem_invitation(code)`. The function locks the invitation row, takes a per-couple advisory lock, then checks used/revoked/expired and that the space still has fewer than two members — all inside one transaction.
 4. A third account cannot join: `couple_members` has a unique index on `user_id`, and the RPC refuses a space that already has two members.
 5. Malformed and unknown codes return the same error, so redemption cannot be used to probe which codes exist.
@@ -152,7 +163,7 @@ Every figure below is a hard limit that returns errors or pauses the project.
 | Resource | Free limit | Impact here |
 |---|---|---|
 | Database size | 500 MB | ~1–2M short messages — not a constraint for two people |
-| Egress | 5 GB / month | Text payloads; generous by orders of magnitude |
+| Egress | 5 GB / month | Text and sticker payloads; generous by orders of magnitude for two people |
 | Edge Function invocations | 500,000 / month | A few hundred messages/day is negligible |
 | Realtime connections | 200 concurrent | You need 2 |
 | Monthly active users | 50,000 | You need 2 |
@@ -197,36 +208,45 @@ None are triggered by this app. Sideloading an APK needs no Play account.
 
 - **App:** Expo (SDK 54) with Expo Router, React Native, TypeScript (strict mode)
 - **Local storage:** `expo-sqlite` with SQLCipher encryption, plus an outbox queue for offline writes
-- **Backend:** Supabase (hosted Postgres, Row Level Security, Realtime, Edge Functions) — 13 migrations in `supabase/migrations/`
+- **Backend:** Supabase (hosted Postgres, Row Level Security, Realtime, Edge Functions, private Storage bucket for custom stickers) — 13 migrations in `supabase/migrations/`
 - **Push:** Expo Push API via the `notify-partner` Edge Function, backed by an FCM V1 service account key
-- **Tests:** Jest unit tests (`npm test`) and pgTAP database tests (`supabase test db`)
+- **Tests:** Eight Jest suites (`npm test`) and eight pgTAP database suites, 58 assertions (`supabase test db`)
 
 ## Project Structure
 
 ```
 app/                          # Expo Router routes
+  _layout.tsx, index.tsx      # Root layout and entry redirect
   (auth)/                     # Sign-in, sign-up
-  (onboarding)/               # Create space, join with code
+  (onboarding)/               # Start, create space, join with code
   (app)/(tabs)/               # Home, chat, calendar, notes
   (app)/event/                # New event, event detail, edit
-  (app)/note/                 # Note detail
-  (app)/                      # Settings, invite, profile
+  (app)/note/                 # New note, note detail
+  (app)/                      # Invite, profile, settings
 src/
   auth/AuthProvider.tsx       # Session and membership context
+  lib/                        # Supabase client, environment, ids, haptics
   sync/                       # Engine, remote port, realtime, backoff, merge
   db/                         # SQLite schema, migrator, repositories, outbox
-  components/                 # Material 3 component set
-  theme/                      # Tokens, colour roles, motion, provider
+  hooks/                      # Event, message and note hooks
+  components/                 # Material 3 component set, incl. StickerPicker
+  theme/                      # Tokens, colour, motion, stickers, wallpaper
   settings/                   # Locally stored personalization
-  notifications/              # Local reminders, push registration
-  utils/                      # Date/DST, error redaction
-  __tests__/                  # Jest unit tests
+  notifications/              # Local reminders, push registration, sounds
+  utils/                      # Date/DST, error redaction, invitation codes
+  __tests__/                  # Jest unit tests (8 suites)
+  types.ts                    # Shared domain types
 supabase/
-  migrations/                 # 13 migrations: schema → membership → RLS → RPCs → realtime
-  functions/notify-partner/   # Edge Function (generic push payload)
-  tests/                      # pgTAP RLS suites
+  config.toml                 # Local Supabase configuration
+  migrations/                 # 13 migrations: schema, RLS, RPCs, receipts, stickers
+  functions/notify-partner/   # Edge Function (sender name + message text push)
+  tests/                      # pgTAP suites (8 suites, 58 assertions)
 docs/
   push-setup.md               # Push notification setup notes
+assets/                       # App icon, notification icon, splash image
+app.json, app.config.js       # Expo configuration
+eas.json                      # EAS build profiles
+.env.example                  # Environment template (copy to .env)
 ```
 
 ## Getting Started
@@ -246,14 +266,18 @@ docs/
 supabase login
 supabase link --project-ref <your-project-ref>
 
-# Apply the migrations (schema, RLS, RPCs, realtime publication)
+# Before the first push, point the notification trigger at your project:
+# migration 20260101001200_notify_partner_trigger.sql contains a hardcoded
+# function URL — replace its project ref with yours (see step 4).
+
+# Apply the migrations (schema, RLS, RPCs, realtime publication, trigger)
 supabase db push
 
 # Verify the security policies work correctly
 supabase test db
 ```
 
-`supabase test db` runs the four pgTAP suites in `supabase/tests/`. **Do not continue until they pass.** They assert that a third account sees nothing, that an expired or reused invitation is refused, that a client cannot `INSERT` into `messages` directly, and that a partner cannot modify a private event.
+`supabase test db` runs the eight pgTAP suites in `supabase/tests/` (58 assertions). **Do not continue until they pass.** They assert that a third account sees nothing, that an expired or reused invitation is refused, that a client cannot `INSERT` into `messages` directly, that a partner cannot modify a private event, and that profiles, notes, shared event editing and the push-failures table respect the same boundaries.
 
 ### 2. Configure the app
 
@@ -261,12 +285,12 @@ supabase test db
 cp .env.example .env
 ```
 
-Fill in from **Project Settings → API** (see [Configuration and Environment](#configuration-and-environment)).
+Fill in from **Project Settings → API** (see [Configuration and Environment](#configuration-and-environment)). Then replace the committed values in `app.json`: `src/lib/env.ts` reads `expo.extra` (`supabaseUrl`, `supabaseAnonKey`, `eas.projectId`) before the `.env` variables, so until you change `app.json` a fresh clone still points at the project committed there. Set `extra.supabaseUrl` and `extra.supabaseAnonKey` to your project, and keep the `.env` values in sync as the fallback.
 
 ```bash
 npm install
 npx expo install --fix     # reconciles every package against the installed SDK
-eas init                   # creates the EAS project; copy the id into EAS_PROJECT_ID
+eas init                   # creates the EAS project and writes its id to app.json; mirror it as EAS_PROJECT_ID in .env
 ```
 
 ### 3. Build and install on both phones
@@ -292,14 +316,9 @@ Deploy the function:
 supabase functions deploy notify-partner --no-verify-jwt
 ```
 
-Create the webhook in **Dashboard → Database → Webhooks**:
+No Dashboard webhook is needed: migration `20260101001200_notify_partner_trigger.sql` already installs a `pg_net` trigger (`tr_notify_partner_on_message`) that calls the function on every `messages` INSERT. The trigger URL is hardcoded in that migration, so on a new project replace its project ref with yours before `supabase db push` (step 1); if you already pushed with the wrong ref, update `public.notify_partner_on_message()` to call your own function URL. Do not also create a Dashboard webhook for the same event, or every message notifies twice.
 
-- Table: `messages`
-- Events: `INSERT`
-- Type: Supabase Edge Function
-- Function: `notify-partner`
-
-The function needs `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`, which the platform injects automatically. `EXPO_ACCESS_TOKEN` is optional (only if you enable Expo push security).
+The function needs `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`, which the platform injects automatically. `EXPO_ACCESS_TOKEN` is optional (only if you enable Expo push security). See [docs/push-setup.md](docs/push-setup.md) for the full push setup, including FCM credentials and verification.
 
 ### 5. Pair the two phones
 
@@ -318,12 +337,12 @@ supabase test db      # pgTAP database and RLS tests
 
 ### Remaining manual steps
 
-1. Create the Supabase project and run `supabase db push` + `supabase test db`
-2. Fill in `.env` with the URL and anon key
+1. Create the Supabase project, replace the project ref in migration `20260101001200_notify_partner_trigger.sql`, then run `supabase db push` + `supabase test db`
+2. Fill in `.env` and replace the committed `app.json` `extra` values with your project's URL, anon key and EAS project id
 3. `eas init`, then upload an FCM V1 service account key with `eas credentials`
 4. `eas build --profile preview --platform android`
 5. Install the APK on both phones and pair
-6. Deploy `notify-partner` and create the `messages` INSERT webhook
+6. Deploy `notify-partner` (the `messages` INSERT trigger comes from migration `0012`; no Dashboard webhook)
 7. Optionally schedule the `pg_cron` keepalive
 
 Everything else is in this repository.
@@ -337,35 +356,36 @@ Work through this in order. Every step is observable.
 | # | Step | Expected |
 |---|---|---|
 | 1 | Install the APK on both phones | App launches to sign-in |
-| 2 | Phone A: sign up, create space, generate code | A long code is shown once |
+| 2 | Phone A: sign up, create space, generate code | A 64-character code is shown once, in groups of eight |
 | 3 | Phone B: sign up, redeem the code | Both phones show the same empty chat |
 | 4 | Phone B: try to redeem the same code again with a new account | Rejected: already used / space full |
-| 5 | Phone A sends "hello" | Appears immediately as pending, then sent |
-| 6 | Phone B | Message appears within a few seconds |
+| 5 | Phone A sends "hello" | Appears immediately as pending (clock), then sent (single check) |
+| 6 | Phone B | Message appears within a few seconds; on Phone A it gains a double check (delivered), highlighted once Phone B opens the chat (read) |
 | 7 | Phone B replies | Phone A receives it |
-| 8 | Phone A creates an event for tomorrow | Visible on both calendars |
-| 9 | Phone B edits the event title | Phone A shows the new title |
-| 10 | Phone A creates a private event | Phone B never sees it, even after sync |
-| 11 | Phone A: airplane mode, send "offline" | Appears with a pending clock icon |
-| 12 | Phone A: still offline, edit an event | Saved locally, marked waiting |
-| 13 | Phone A: disable airplane mode | Message and event sync — no duplicates |
-| 14 | Kill both apps, reopen | History and events are still there |
-| 15 | Phone B: uninstall, reinstall, sign in | History re-downloads |
-| 16 | Phone B is backgrounded; Phone A sends a message | Generic "New message" push — no text in the notification |
-| 17 | Tap the notification | Opens the chat |
-| 18 | Set an event reminder 10 minutes out, close the app | Local notification fires with no network |
-| 19 | Third account attempts to read the couple via the API | Returns zero rows |
+| 8 | Phone A sends a built-in sticker, then a custom image sticker | Both appear on Phone B as stickers, not as text codes |
+| 9 | Phone A creates an event for tomorrow | Visible on both calendars |
+| 10 | Phone B edits the event title | Phone A shows the new title |
+| 11 | Phone A creates a private event | Phone B never sees it, even after sync |
+| 12 | Phone A: airplane mode, send "offline" | Appears with a pending clock icon |
+| 13 | Phone A: still offline, edit an event | Saved locally, marked waiting |
+| 14 | Phone A: disable airplane mode | Message and event sync — no duplicates |
+| 15 | Kill both apps, reopen | History and events are still there |
+| 16 | Phone B: uninstall, reinstall, sign in | History re-downloads |
+| 17 | Phone B is backgrounded; Phone A sends a message | Push shows Phone A's display name and the message text; a sticker message shows a generic sticker label |
+| 18 | Tap the notification | Opens the chat |
+| 19 | Set an event reminder 10 minutes out, close the app | Local notification fires with no network |
+| 20 | Third account attempts to read the couple via the API | Returns zero rows |
 
-Step 19 can be done with `curl` using the anon key and a third account's JWT — it must return an empty array, not an error and not data.
+Step 20 can be done with `curl` using the anon key and a third account's JWT — it must return an empty array, not an error and not data.
 
 ### What has and has not been verified
 
 **Written and reviewed:**
 
 - Database migrations, RLS policies, grants, `SECURITY DEFINER` helpers, RPCs
-- pgTAP test suites for membership, invitations, messages, and events
+- Eight pgTAP suites (58 assertions) covering membership, invitations, messages, events, profiles, notes, shared event editing, and push failures
 - Local SQLite schema, migrator, repositories, outbox, sync engine
-- Jest tests for backoff, conflict resolution, date/DST handling, error redaction, reminder scheduling
+- Eight Jest suites covering backoff, conflict merge, date/DST handling, error redaction, invitation-code formatting, reminder scheduling, stickers, and wallpaper
 - All screens, the Material 3 design system, and the Edge Function
 - `npm run typecheck`, `npm test`, `npx expo-doctor`, and `npx expo prebuild --clean --platform android`
 
@@ -388,10 +408,10 @@ Nothing in this document claims those steps have been run. Run them, and treat a
 2. **No password reset.** Supabase's reset flow requires configuring email delivery — deliberately out of scope for v1. Keep the password safe.
 3. **No account transfer.** Losing the account loses the space.
 4. **No recurring events.** Correct recurrence with exceptions and per-instance time zones is a project in itself; v1 prioritises reliability.
-5. **Text-only chat.** No attachments, voice notes, reactions, typing indicators, or read receipts.
+5. **Chat scope.** Text and stickers (built-in emoji packs and custom images) are supported. No voice notes, reactions, typing indicators, or general file attachments.
 6. **7-day inactivity pause** unless the optional `pg_cron` keepalive is enabled.
 7. **Push is best-effort.** Aggressive Android battery optimisation (Xiaomi, Huawei, Samsung) can delay delivery — `dontkillmyapp.com` is the relevant reference.
-8. **No iOS build.** Android only, as specified.
+8. **iOS is not built or verified.** The Expo configuration retains an iOS bundle identifier and an `ios` run script, but push credentials, builds and device verification in this project target Android only.
 
 ### Troubleshooting
 
@@ -405,7 +425,7 @@ Nothing in this document claims those steps have been run. Run them, and treat a
 | Duplicate messages | Upsert missing `ON CONFLICT (id)` | All writes go through the RPC — verify the migration applied |
 | All-day event on the wrong day | Stored as `timestamptz` | The schema's `CHECK` constraint prevents this — verify the migration |
 | App crashes on launch with SQLCipher enabled | Old `expo-sqlite` | `npx expo install --fix` — then test the built APK |
-| `getExpoPushTokenAsync` hangs | Missing `projectId` | Set `EAS_PROJECT_ID` and run `eas init` |
+| `getExpoPushTokenAsync` hangs | Missing `projectId` | Run `eas init` so `extra.eas.projectId` is written to `app.json`, and mirror it as `EAS_PROJECT_ID` in `.env` |
 
 ## Configuration and Environment
 
@@ -418,6 +438,8 @@ EAS_PROJECT_ID=<id from eas init>
 ```
 
 > Use the **anon / publishable** key. Never the `service_role` key — it bypasses RLS.
+
+`src/lib/env.ts` resolves each value from `app.json` first and `.env` second: `extra.supabaseUrl` before `EXPO_PUBLIC_SUPABASE_URL`, `extra.supabaseAnonKey` before `EXPO_PUBLIC_SUPABASE_ANON_KEY`, and `extra.eas.projectId` before `EAS_PROJECT_ID`. The committed `app.json` therefore decides which backend a fresh clone talks to: replace its `extra` values with your project's when you set up a new backend, and keep `.env` in sync.
 
 The `notify-partner` Edge Function takes its secrets from the Supabase platform, not from `.env`: `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are injected automatically, and `EXPO_ACCESS_TOKEN` is optional (only if you enable Expo push security). Never commit `.env` — it is gitignored.
 
