@@ -10,7 +10,7 @@ Remote push notifications rely on four components:
 1. **Physical Devices / APKs**: Push tokens are only generated on physical Android devices running a development build (`expo run:android`) or standalone production APK. Expo Go does not support remote push notifications in SDK 53+.
 2. **EAS Project**: Configured via EAS CLI, providing a valid `projectId` linked to the application bundle.
 3. **Firebase Cloud Messaging (FCM v1)**: Google Cloud service account key uploaded to the Expo Dashboard to authorise Expo to forward pushes to Android devices via FCM.
-4. **Supabase Edge Function (`notify-partner`)**: Triggered via database webhook whenever a row is inserted into `public.messages`.
+4. **Supabase Edge Function (`notify-partner`)**: Triggered by a `pg_net` database trigger whenever a row is inserted into `public.messages`.
 
 ---
 
@@ -36,6 +36,7 @@ Remote push notifications rely on four components:
      }
    }
    ```
+   `src/lib/env.ts` reads `extra.eas.projectId` before `EAS_PROJECT_ID`, so the `app.json` value wins when both are set; keep them identical. The same precedence applies to the Supabase values (`extra.supabaseUrl` / `extra.supabaseAnonKey` before the `EXPO_PUBLIC_*` variables) — see the README's Configuration section.
 
 ---
 
@@ -74,21 +75,19 @@ Remote push notifications rely on four components:
 
 ---
 
-## 5. Setting Up the Database Webhook
+## 5. The Database Trigger
 
-In your Supabase project dashboard:
-1. Navigate to **Database** → **Webhooks**.
-2. Click **Create a new hook**:
-   - **Name**: `notify-partner-on-message`
-   - **Table**: `public.messages`
-   - **Events**: Check `Insert` only
-   - **Type**: `Supabase Edge Function`
-   - **Edge Function**: Select `notify-partner`
-   - **HTTP Method**: `POST`
-   - **Timeout**: `5000` ms
-3. Click **Save**.
+No Dashboard webhook is needed. Migration `20260101001200_notify_partner_trigger.sql` installs a `pg_net` trigger (`tr_notify_partner_on_message`) that POSTs every `messages` INSERT to the Edge Function.
 
-Alternatively, create an HTTP trigger using PostgreSQL `pg_net` or database trigger if preferred.
+The function URL inside that migration is hardcoded. On a new Supabase project, replace its project ref with yours **before** running `supabase db push`; if the migration was already applied with the wrong ref, update `public.notify_partner_on_message()` so it calls your own `https://<your-project-ref>.supabase.co/functions/v1/notify-partner` URL.
+
+Verify the trigger exists:
+
+```sql
+select tgname from pg_trigger where tgname = 'tr_notify_partner_on_message';
+```
+
+Do not also create a Dashboard webhook on `messages` INSERT: the trigger and a webhook would both fire, and every message would notify twice.
 
 ---
 
@@ -97,8 +96,8 @@ Alternatively, create an HTTP trigger using PostgreSQL `pg_net` or database trig
 ### Check Push Status inside the App
 1. Open the app on a physical Android device.
 2. Go to **Settings** → **Notifications**.
-3. Confirm **Push status** displays: `Active (token registered)`.
-4. Tap **Send test notification** to confirm local notification channels and system permissions are active.
+3. Confirm the **Push notifications** row shows `Active (token registered)` underneath it.
+4. Tap **Send a test notification** to confirm local notification channels and system permissions are active.
 
 ### Test Edge Function Directly via `curl`
 ```bash
@@ -127,6 +126,8 @@ Expected response:
   "failures": 0
 }
 ```
+
+The recipient device should show a notification titled with the sender's display name and the body `Test message`. Sticker messages arrive with a generic sticker label as the body instead of the sticker itself.
 
 ### Review Failed Deliveries
 If push fails to deliver, inspect the `public.push_failures` table in Supabase SQL editor:
