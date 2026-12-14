@@ -266,9 +266,9 @@ eas.json                      # EAS build profiles
 supabase login
 supabase link --project-ref <your-project-ref>
 
-# Before the first push, point the notification trigger at your project:
-# migration 20260101001200_notify_partner_trigger.sql contains a hardcoded
-# function URL — replace its project ref with yours (see step 4).
+# The notification trigger reads its function URL from Supabase Vault
+# (migration 20260101001400), so no SQL needs editing per project; you
+# store the URL once after the push (see step 4).
 
 # Apply the migrations (schema, RLS, RPCs, realtime publication, trigger)
 supabase db push
@@ -316,7 +316,16 @@ Deploy the function:
 supabase functions deploy notify-partner --no-verify-jwt
 ```
 
-No Dashboard webhook is needed: migration `20260101001200_notify_partner_trigger.sql` already installs a `pg_net` trigger (`tr_notify_partner_on_message`) that calls the function on every `messages` INSERT. The trigger URL is hardcoded in that migration, so on a new project replace its project ref with yours before `supabase db push` (step 1); if you already pushed with the wrong ref, update `public.notify_partner_on_message()` to call your own function URL. Do not also create a Dashboard webhook for the same event, or every message notifies twice.
+No Dashboard webhook is needed: migration `20260101001200_notify_partner_trigger.sql` installs a `pg_net` trigger (`tr_notify_partner_on_message`) that calls the function on every `messages` INSERT, and migration `20260101001400_parameterize_notify_trigger.sql` makes it read the function URL from Supabase Vault instead of a hardcoded project ref. After `supabase db push`, store your function URL once (SQL editor or psql):
+
+```sql
+select vault.create_secret(
+  'https://<your-project-ref>.supabase.co/functions/v1/notify-partner',
+  'notify_partner_url'
+);
+```
+
+Until that secret exists the trigger is a no-op: messages still sync, only push notifications wait. To change the URL later, update the secret with `vault.update_secret` instead of creating a second one. Do not also create a Dashboard webhook for the same event, or every message notifies twice.
 
 The function needs `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`, which the platform injects automatically. `EXPO_ACCESS_TOKEN` is optional (only if you enable Expo push security). See [docs/push-setup.md](docs/push-setup.md) for the full push setup, including FCM credentials and verification.
 
@@ -337,12 +346,12 @@ supabase test db      # pgTAP database and RLS tests
 
 ### Remaining manual steps
 
-1. Create the Supabase project, replace the project ref in migration `20260101001200_notify_partner_trigger.sql`, then run `supabase db push` + `supabase test db`
+1. Create the Supabase project, run `supabase db push` + `supabase test db`, then store your function URL in Vault as `notify_partner_url` (step 4)
 2. Fill in `.env` with your project's URL and anon key (it takes precedence over the committed `app.json` fallback values)
 3. `eas init`, then upload an FCM V1 service account key with `eas credentials`
 4. `eas build --profile preview --platform android`
 5. Install the APK on both phones and pair
-6. Deploy `notify-partner` (the `messages` INSERT trigger comes from migration `0012`; no Dashboard webhook)
+6. Deploy `notify-partner` (the `messages` INSERT trigger comes from migrations `0012` + `0014`; no Dashboard webhook)
 7. Optionally schedule the `pg_cron` keepalive
 
 Everything else is in this repository.
