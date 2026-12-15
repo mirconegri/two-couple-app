@@ -70,7 +70,7 @@ function RootNavigator() {
 
   return (
     <NavigationThemeProvider value={navTheme}>
-      <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} backgroundColor="transparent" />
+      <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
       <Stack
         screenOptions={{
           headerShown: false,

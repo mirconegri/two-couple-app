@@ -1,5 +1,5 @@
 import React from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, View, type ColorValue } from 'react-native';
 import { Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -18,7 +18,7 @@ export default function TabsLayout() {
 
   const tabIcon =
     (active: keyof typeof Ionicons.glyphMap, inactive: keyof typeof Ionicons.glyphMap) =>
-    ({ color, focused }: { color: string; focused: boolean }) => (
+    ({ color, focused }: { color: ColorValue; focused: boolean }) => (
       <View
         style={[
           styles.indicator,

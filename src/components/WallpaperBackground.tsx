@@ -86,10 +86,10 @@ export function WallpaperBackground({ prefs, children, style }: WallpaperBackgro
   if (id === 'custom' && prefs.customUri) {
     return (
       <View style={[styles.container, { backgroundColor: colors.surface }, style]}>
-        <Image source={{ uri: prefs.customUri }} style={StyleSheet.absoluteFillObject} resizeMode="cover" />
+        <Image source={{ uri: prefs.customUri }} style={StyleSheet.absoluteFill} resizeMode="cover" />
         <View
           style={[
-            StyleSheet.absoluteFillObject,
+            StyleSheet.absoluteFill,
             {
               backgroundColor:
                 scheme === 'dark' ? 'rgba(0, 0, 0, 0.72)' : 'rgba(255, 255, 255, 0.72)',
@@ -112,7 +112,7 @@ export function WallpaperBackground({ prefs, children, style }: WallpaperBackgro
       ]}
     >
       {pattern ? (
-        <View style={StyleSheet.absoluteFillObject} pointerEvents="none">
+        <View style={StyleSheet.absoluteFill} pointerEvents="none">
           {pattern.map((element, index) => (
             <View
               key={index}
