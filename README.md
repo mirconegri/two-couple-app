@@ -206,7 +206,7 @@ None are triggered by this app. Sideloading an APK needs no Play account.
 
 ## Tech Stack
 
-- **App:** Expo (SDK 54) with Expo Router, React Native, TypeScript (strict mode)
+- **App:** Expo (SDK 58) with Expo Router, React Native, TypeScript (strict mode)
 - **Local storage:** `expo-sqlite` with SQLCipher encryption, plus an outbox queue for offline writes
 - **Backend:** Supabase (hosted Postgres, Row Level Security, Realtime, Edge Functions, private Storage bucket for custom stickers) — 13 migrations in `supabase/migrations/`
 - **Push:** Expo Push API via the `notify-partner` Edge Function, backed by an FCM V1 service account key
