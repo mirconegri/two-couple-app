@@ -51,7 +51,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
   const running = useRef(false);
   const queued = useRef(false);
   const isChatActive = useRef(false);
-  const realtimeDebounceTimer = useRef<NodeJS.Timeout | null>(null);
+  const realtimeDebounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const setChatActive = useCallback((active: boolean) => {
     isChatActive.current = active;

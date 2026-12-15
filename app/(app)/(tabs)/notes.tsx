@@ -147,7 +147,7 @@ export default function NotesScreen() {
                   />
                 }
               />
-            ) : null
+            ) : undefined
           }
         />
       </Screen>

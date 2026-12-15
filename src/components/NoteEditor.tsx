@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { Alert, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, TextInput, View, type TextInputInstance } from 'react-native';
 import Animated, { LinearTransition } from 'react-native-reanimated';
 import { router } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
@@ -54,7 +54,7 @@ export function NoteEditor({ initialNote }: NoteEditorProps) {
     }),
   );
 
-  const itemInputRefs = useRef<Record<string, TextInput | null>>({});
+  const itemInputRefs = useRef<Record<string, TextInputInstance | null>>({});
 
   const isDirty = () =>
     JSON.stringify({ title, kind, body, checklist, color: selectedColor }) !==

@@ -4,10 +4,15 @@ import {
   type GestureResponderEvent,
   type PressableProps,
   type StyleProp,
-  type View,
+  type ViewInstance,
   type ViewStyle,
 } from 'react-native';
-import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  type AnimatedStyle,
+} from 'react-native-reanimated';
 
 import { useHaptics, type SimpleHaptic } from '../lib/haptics';
 import { useTheme } from '../theme/ThemeProvider';
@@ -16,7 +21,7 @@ import { pressSpring } from '../theme/motion';
 import { stateLayer } from '../theme/tokens';
 
 export interface PressableScaleProps extends Omit<PressableProps, 'style'> {
-  style?: StyleProp<ViewStyle>;
+  style?: StyleProp<AnimatedStyle<ViewStyle>>;
   /** Corner radius the ripple is clipped to; must match the surface it fills. */
   rippleRadius?: number;
   scaleTo?: number;
@@ -25,7 +30,7 @@ export interface PressableScaleProps extends Omit<PressableProps, 'style'> {
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
-export const PressableScale = React.forwardRef<View, PressableScaleProps>(
+export const PressableScale = React.forwardRef<ViewInstance, PressableScaleProps>(
   function PressableScale(
     {
       children,
