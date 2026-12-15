@@ -6,17 +6,7 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
-    "newArchEnabled": true,
     "icon": "./assets/icon.png",
-    "notification": {
-      "icon": "./assets/notification-icon.png",
-      "color": "#0F766E"
-    },
-    "splash": {
-      "image": "./assets/splash.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#0B3B36"
-    },
     "assetBundlePatterns": [
       "**/*"
     ],
@@ -27,7 +17,6 @@
     "android": {
       "package": "app.twocouple.space",
       "versionCode": 1,
-      "edgeToEdgeEnabled": true,
       "predictiveBackGestureEnabled": true,
       "softwareKeyboardLayoutMode": "resize",
       "permissions": [
