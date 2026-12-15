@@ -3,7 +3,7 @@
     "name": "Two",
     "slug": "two-couple-app",
     "scheme": "twocouple",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
     "icon": "./assets/icon.png",
@@ -16,7 +16,7 @@
     },
     "android": {
       "package": "app.twocouple.space",
-      "versionCode": 1,
+      "versionCode": 2,
       "predictiveBackGestureEnabled": true,
       "softwareKeyboardLayoutMode": "resize",
       "permissions": [
