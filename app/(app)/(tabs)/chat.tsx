@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FlatList, Keyboard, StyleSheet, TextInput, View } from 'react-native';
+import { FlatList, Keyboard, StyleSheet, TextInput, View, type TextInputInstance } from 'react-native';
 import Animated, {
   FadeIn,
   FadeInDown,
@@ -62,7 +62,7 @@ export default function ChatScreen() {
   const [showStickers, setShowStickers] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const listRef = useRef<FlatList<ChatRow>>(null);
-  const inputRef = useRef<TextInput>(null);
+  const inputRef = useRef<TextInputInstance>(null);
   const keyboardVisibleRef = useRef(false);
   const pendingStickersRef = useRef(false);
   const stickersDelayTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -352,7 +352,7 @@ export default function ChatScreen() {
                 <View style={styles.listFooter}>
                   <LoadingIndicator size={20} />
                 </View>
-              ) : null
+              ) : undefined
             }
           />
         )}

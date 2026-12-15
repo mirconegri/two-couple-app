@@ -28,7 +28,13 @@ export default function TabsLayout() {
         <Ionicons
           name={focused ? active : inactive}
           size={24}
-          color={focused ? colors.onSecondaryContainer : color}
+          color={
+            focused
+              ? colors.onSecondaryContainer
+              : typeof color === 'string'
+                ? color
+                : colors.onSurfaceVariant
+          }
         />
       </View>
     );

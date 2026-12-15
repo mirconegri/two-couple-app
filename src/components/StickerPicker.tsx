@@ -274,7 +274,7 @@ export function StickerPicker({ onSelect, onClose }: StickerPickerProps) {
               <View style={styles.footer}>
                 <LoadingIndicator size={20} />
               </View>
-            ) : null
+            ) : undefined
           }
         />
       )}

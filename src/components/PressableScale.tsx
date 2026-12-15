@@ -4,7 +4,7 @@ import {
   type GestureResponderEvent,
   type PressableProps,
   type StyleProp,
-  type View,
+  type ViewInstance,
   type ViewStyle,
 } from 'react-native';
 import Animated, {
@@ -30,7 +30,7 @@ export interface PressableScaleProps extends Omit<PressableProps, 'style'> {
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
-export const PressableScale = React.forwardRef<View, PressableScaleProps>(
+export const PressableScale = React.forwardRef<ViewInstance, PressableScaleProps>(
   function PressableScale(
     {
       children,
